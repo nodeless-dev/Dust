@@ -82,12 +82,6 @@ struct ContentView: View {
         .background(Color.canvas)
         .interactiveDismissDisabled(model.deleting || model.job == .brew)
         .toolbar {
-            ToolbarItem(placement: .navigation) {
-                HStack(spacing: 4) {
-                    Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 32, height: 32)
-                    Text("Dust").font(.system(size: 19, weight: .bold, design: .rounded))
-                }
-            }.sharedBackgroundVisibility(.hidden)
             ToolbarItem(placement: .principal) {
                 Picker("Vue", selection: $model.page) {
                     ForEach(Page.allCases) { Text($0.rawValue).tag($0) }

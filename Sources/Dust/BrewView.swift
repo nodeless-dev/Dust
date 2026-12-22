@@ -66,6 +66,9 @@ struct BrewView: View {
             }
         }
         .pagePadding().gridArea("brew").disabled(model.job != nil)
+        .dustAnimation(model.brewStatus?.date)
+        .dustAnimation(model.brewSelection)
+        .dustAnimation(query)
         .alert("Actualiser Homebrew ?", isPresented: $update) {
             Button("Annuler", role: .cancel) {}
             Button("Actualiser") { model.brew(.update) }

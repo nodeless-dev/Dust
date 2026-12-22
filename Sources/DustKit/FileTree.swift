@@ -1,4 +1,5 @@
 import Darwin
+import CryptoKit
 import Foundation
 
 /// Snapshot of the directory entry and its contents. Only valid within this process.
@@ -9,6 +10,7 @@ package struct FileNode: Identifiable, Sendable {
     package let directory: Bool
     package let modified: Date
     package let bytes: Int64
+    package let logicalBytes: Int64
     package let incomplete: Bool
     let stamp: Int
     let links: Int
@@ -19,6 +21,12 @@ package struct Listing: Sendable {
     package var missed = 0
     package init() {}
     package var bytes: Int64 { nodes.reduce(0) { $0 + $1.bytes } }
+}
+
+struct PersonalFile: Sendable {
+    let node: FileNode
+    let logicalSize: Int64
+    let download: Bool
 }
 
 /// Walk with directory descriptors. Don't follow links, open file contents or cross mount points.
@@ -99,9 +107,10 @@ package enum FileTree {
         if directory {
             try walk(openat(fd, name, flags), device: item.st_dev, depth: 0, result: &result)
         }
-        return FileNode(url: url, directory: directory,
+        return FileNode(url: URL(filePath: url.path, directoryHint: directory ? .isDirectory : .notDirectory), directory: directory,
                         modified: Date(timeIntervalSince1970: Double(item.st_mtimespec.tv_sec)),
-                        bytes: result.bytes, incomplete: result.incomplete, stamp: result.stamp, links: Int(item.st_nlink))
+                        bytes: result.bytes, logicalBytes: directory ? result.bytes : item.st_size,
+                        incomplete: result.incomplete, stamp: result.stamp, links: Int(item.st_nlink))
     }
 
     static func read(_ url: URL) throws -> FileNode? {
@@ -196,5 +205,90 @@ package enum FileTree {
         }
         result.nodes.sort { $0.bytes > $1.bytes }
         return result
+    }
+
+    static func directoryNames(_ root: URL) throws -> [String] {
+        let fd = open(root.path, flags)
+        guard fd >= 0 else {
+            if errno == ENOENT { return [] }
+            throw CocoaError(.fileReadNoPermission)
+        }
+        var parent = stat()
+        guard fstat(fd, &parent) == 0 else { close(fd); throw CocoaError(.fileReadUnknown) }
+        var names: [String] = []
+        try entries(fd) { name in
+            guard let text = String(validatingCString: name), !text.hasPrefix(".") else { return }
+            var item = stat()
+            guard fstatat(fd, name, &item, AT_SYMLINK_NOFOLLOW) == 0,
+                  item.st_dev == parent.st_dev, item.st_mode & S_IFMT == S_IFDIR else { return }
+            names.append(text)
+        }
+        return names
+    }
+
+    /// Explore visible personal folders without entering app bundles, libraries, links or other volumes.
+    static func personalFiles(_ home: URL) throws -> (files: [PersonalFile], missed: Int) {
+        var files: [PersonalFile] = []
+        var missed = 0
+        let packageExtensions: Set<String> = ["app", "bundle", "framework", "photoslibrary", "musiclibrary", "imovielibrary", "fcpbundle", "sparsebundle", "vmwarevm", "pvm", "xcodeproj", "xcworkspace", "rtfd", "pages", "numbers", "key", "logicx", "band"]
+        let fd = open(home.path, flags)
+        guard fd >= 0 else { throw CocoaError(.fileReadNoPermission) }
+        var root = stat()
+        guard fstat(fd, &root) == 0 else { close(fd); throw CocoaError(.fileReadUnknown) }
+
+        func visit(_ fd: Int32, _ folder: URL, depth: Int, download: Bool) throws {
+            guard fd >= 0 else { missed += 1; return }
+            do {
+                try entries(fd) { name in
+                    guard let text = String(validatingCString: name) else { missed += 1; return }
+                    guard !text.hasPrefix("."), text != "node_modules",
+                          !(depth == 0 && ["Library", "Applications"].contains(text)) else { return }
+                    var item = stat()
+                    guard fstatat(fd, name, &item, AT_SYMLINK_NOFOLLOW) == 0 else { missed += 1; return }
+                    guard item.st_dev == root.st_dev, item.st_flags & UInt32(SF_DATALESS) == 0 else { return }
+                    let url = folder.appending(path: text)
+                    let isDownload = download || (depth == 0 && text == "Downloads")
+                    if item.st_mode & S_IFMT == S_IFDIR {
+                        guard depth < 128 else { missed += 1; return }
+                        if packageExtensions.contains(url.pathExtension.lowercased()) ||
+                            (!url.pathExtension.isEmpty && (try? url.resourceValues(forKeys: [.isPackageKey]).isPackage) == true) { return }
+                        try visit(openat(fd, name, flags), url, depth: depth + 1, download: isDownload)
+                    } else if item.st_mode & S_IFMT == S_IFREG, item.st_blocks > 0 {
+                        let ext = url.pathExtension.lowercased()
+                        guard !["partial", "crdownload", "download", "part"].contains(ext),
+                              isDownload || item.st_size >= 1_000_000 || ["dmg", "pkg", "xip", "iso"].contains(ext) else { return }
+                        let node = try measure(url, fd: fd, name: name, item: item)
+                        files.append(PersonalFile(node: node, logicalSize: item.st_size, download: isDownload))
+                    }
+                }
+            } catch is CancellationError { throw CancellationError() }
+            catch { missed += 1 }
+        }
+        try visit(fd, home, depth: 0, download: false)
+        return (files, missed)
+    }
+
+    /// Hash only regular, local files whose identity still matches the inventory.
+    static func digest(_ node: FileNode) throws -> SHA256.Digest {
+        let fd = open(node.url.path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW_ANY | O_NONBLOCK)
+        guard fd >= 0 else { throw Changed() }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        defer { try? handle.close() }
+        func unchanged() -> Bool {
+            var item = stat()
+            guard fstat(fd, &item) == 0, item.st_mode & S_IFMT == S_IFREG,
+                  item.st_flags & UInt32(SF_DATALESS) == 0 else { return false }
+            var snapshot = Measure()
+            node.name.withCString { snapshot.record(item, name: $0) }
+            return snapshot.stamp == node.stamp && snapshot.bytes == node.bytes
+        }
+        guard unchanged() else { throw Changed() }
+        var hash = SHA256()
+        while let chunk = try handle.read(upToCount: 1_048_576), !chunk.isEmpty {
+            try Task.checkCancellation()
+            hash.update(data: chunk)
+        }
+        guard unchanged() else { throw Changed() }
+        return hash.finalize()
     }
 }

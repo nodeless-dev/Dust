@@ -30,7 +30,7 @@ struct DustApp: App {
             }
             CommandGroup(after: .toolbar) {
                 ForEach(Array(Page.allCases.enumerated()), id: \.offset) { index, page in
-                    Button(page.rawValue) { if model.review == nil { model.page = page } }
+                    Button(page.rawValue) { if model.review == nil && !model.deleting { model.page = page } }
                         .keyboardShortcut(KeyEquivalent(Character(String(index + 1))))
                 }
             }
@@ -66,31 +66,33 @@ struct ContentView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if let job = model.job {
+            if let job = model.job, job != .analysis || model.page != .analysis {
                 HStack(spacing: 12) {
                     ProgressView().controlSize(.small)
                     Text(progress(job)).foregroundStyle(.secondary)
                     Spacer()
                     if job != .brew { Button("Annuler") { model.cancel() }.controlSize(.small) }
-                }.padding(.horizontal, 24).padding(.vertical, 8)
+                }.padding(.horizontal, 24).padding(.vertical, 8).transition(.opacity)
             }
-            Group {
+            ZStack {
                 switch model.page {
-                case .analysis: AnalysisView()
-                case .performance: PerformanceView()
-                case .apps: ApplicationsView()
-                case .storage: StorageView()
-                case .brew: BrewView()
+                case .analysis: AnalysisView().transition(.opacity)
+                case .performance: PerformanceView().transition(.opacity)
+                case .apps: ApplicationsView().transition(.opacity)
+                case .storage: StorageView().transition(.opacity)
+                case .brew: BrewView().transition(.opacity)
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .dustAnimation(model.job)
+        .dustAnimation(model.page)
         .background(Color.canvas)
         .interactiveDismissDisabled(model.deleting || model.job == .brew)
         .toolbar {
             ToolbarItem(placement: .principal) {
                 Picker("Vue", selection: $model.page) {
                     ForEach(Page.allCases) { Text($0.rawValue).tag($0) }
-                }.pickerStyle(.segmented).labelsHidden().fixedSize()
+                }.pickerStyle(.segmented).labelsHidden().fixedSize().disabled(model.deleting)
             }
             ToolbarItemGroup(placement: .primaryAction) {
                 SettingsLink { Label("Réglages", systemImage: "gearshape") }.help("Réglages (⌘,)")
@@ -117,7 +119,7 @@ struct ContentView: View {
 
     private func progress(_ page: Page) -> String {
         switch page {
-        case .analysis: "Analyse des fichiers…"
+        case .analysis: model.analysisStage.scanningLabel
         case .storage: "Calcul de la taille des dossiers…"
         case .brew: model.brewProgress
         case .apps: "Inventaire des applications…"

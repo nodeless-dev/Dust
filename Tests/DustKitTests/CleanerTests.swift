@@ -12,13 +12,13 @@ private struct Fixture {
         try Data(data.utf8).write(to: url)
         return url
     }
-    func scan(_ extended: Bool = false) throws -> Report {
-        try cleaner.scan(downloads: extended, trash: extended, installed: { $0 == "dev.example.Editor" })
+    func scan() throws -> Report {
+        try cleaner.scan(installed: { $0 == "dev.example.Editor" })
     }
     func clean() throws { try FileManager.default.removeItem(at: home) }
 }
 
-@Test func categoriesAreDistinctAndPersonalFoldersOptIn() throws {
+@Test func fullAnalysisIncludesDownloadsAndTrash() throws {
     let f = Fixture()
     defer { try? f.clean() }
     for path in ["Library/Caches/dev.example.Editor/cache", "Library/Caches/dev.example.Gone/cache",
@@ -30,12 +30,57 @@ private struct Fixture {
         try FileManager.default.setAttributes([.modificationDate: Date.distantPast], ofItemAtPath: url.path)
     }
     let report = try f.scan()
-    #expect(report.items.count == 6)
+    #expect(report.items.count == 9)
     #expect(report.groups[.caches]?.count == 1)
     #expect(report.groups[.remains]?.count == 1)
     #expect(report.groups[.tools]?.count == 3)
     #expect(report.groups[.logs]?.count == 1)
-    #expect(try f.scan(true).items.count == 8)
+    #expect(report.groups[.downloads]?.count == 1)
+    #expect(report.groups[.installers]?.count == 1)
+    #expect(report.groups[.trash]?.count == 1)
+}
+
+@Test func personalFilesAreRecursiveDistinctAndProtectOneDuplicate() throws {
+    let f = Fixture()
+    defer { try? f.clean() }
+    let original = try f.file("Documents/nested/original.bin", data: String(repeating: "a", count: 1_000_000))
+    let copy = try f.file("Downloads/nested/copy.bin", data: String(repeating: "a", count: 1_000_000))
+    let sameSize = try f.file("Downloads/nested/different.bin", data: String(repeating: "b", count: 1_000_000))
+    let old = try f.file("Documents/old.mov", data: String(repeating: "c", count: 10_000_000))
+    try FileManager.default.setAttributes([.modificationDate: Date.distantPast], ofItemAtPath: old.path)
+    let big = try f.file("Movies/nested/large.mov")
+    let handle = try FileHandle(forWritingTo: big)
+    try handle.truncate(atOffset: 500_000_000)
+    try handle.close()
+    try f.file("Pictures/Archive.photoslibrary/internal.dmg")
+    try f.file("Library/Application Support/important.dmg")
+    try FileManager.default.createSymbolicLink(at: f.home.appending(path: "Downloads/link"), withDestinationURL: original)
+    let report = try f.scan()
+    let duplicates = try #require(report.groups[.duplicates])
+    #expect(duplicates.count == 2)
+    #expect(duplicates.first?.id == original && duplicates.first?.selectable == false)
+    #expect(duplicates.last?.id == copy && duplicates.last?.selectable == true)
+    #expect(report.groups[.downloads]?.map(\.id) == [sameSize])
+    #expect(report.groups[.large]?.map(\.id) == [big])
+    #expect(report.groups[.old]?.map(\.id) == [old])
+    #expect(report.items.count == Set(report.items.map(\.id)).count)
+    #expect(report.defaultSelection == Set([copy, sameSize, old]))
+    try f.file("Documents/nested/original.bin", data: "changed")
+    #expect(Deletion.erase([try #require(duplicates.last)]).deleted == 0)
+    #expect(FileManager.default.fileExists(atPath: copy.path))
+}
+
+@Test func findsNestedLogsAndSandboxedAppCaches() throws {
+    let f = Fixture()
+    defer { try? f.clean() }
+    let cache = try f.file("Library/Containers/dev.example.Editor/Data/Library/Caches/cache")
+    try f.file("Library/Containers/dev.example.Editor/Data/Documents/private")
+    let log = try f.file("Library/Logs/editor/nested/old.log.gz")
+    try FileManager.default.setAttributes([.modificationDate: Date.distantPast], ofItemAtPath: log.path)
+    let report = try f.scan()
+    #expect(report.groups[.caches]?.map(\.id) == [cache.deletingLastPathComponent()])
+    #expect(report.groups[.logs]?.map(\.id) == [log])
+    #expect(report.defaultSelection.count == 2)
 }
 
 @Test func deleteOnlyConfirmedItemsEvenWithDuplicateSelection() throws {

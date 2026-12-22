@@ -17,7 +17,7 @@ struct PerformanceView: View {
                 }.gridProbe("entête", area: "performances")
                 HStack(spacing: 16) {
                     chart("Processeur", icon: "cpu", value: Format.percent(reading.cpu), key: \.cpu, color: .sea)
-                    chart("Graphismes", icon: "gpu", value: Format.percent(reading.gpu), key: \.gpu, color: .lake)
+                    chart("Processeur graphique", icon: "display", value: Format.percent(reading.gpu), key: \.gpu, color: .lake)
                     battery
                 }.gridProbe("charge", area: "performances")
                 if let memory = reading.memory { MemoryBar(memory: memory).gridProbe("mémoire", area: "performances") }
@@ -39,6 +39,8 @@ struct PerformanceView: View {
                         Divider()
                     }
                 }
+                .dustAnimation(byCPU)
+                .dustAnimation(expanded)
                 Text("Les 40 premiers groupes accessibles sont affichés. Pour un processus, 100 % correspond à un cœur.")
                     .foregroundStyle(.secondary)
             }.pagePadding().gridArea("performances")
@@ -59,6 +61,7 @@ struct PerformanceView: View {
         VStack(alignment: .leading, spacing: 8) {
             Label(name, systemImage: icon).foregroundStyle(.secondary)
             Text(value).font(.system(size: 26, weight: .semibold, design: .rounded)).monospacedDigit()
+                .contentTransition(.numericText()).dustAnimation(value)
             if value != "—" {
                 Sparkline(history: model.monitor.history, key: key, tint: color).frame(height: 44)
             } else {
@@ -73,6 +76,7 @@ struct PerformanceView: View {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(reading.power.map { "\($0.percent) %" } ?? "—")
                     .font(.system(size: 26, weight: .semibold, design: .rounded)).monospacedDigit()
+                    .contentTransition(.numericText()).dustAnimation(reading.power?.percent)
                 if let time = reading.power?.minutes {
                     Text("≈ \(time / 60) h \(time % 60) min").font(.callout).foregroundStyle(.secondary)
                 }
@@ -114,6 +118,7 @@ private struct MemoryBar: View {
                     }
                 }.clipShape(Capsule())
             }.frame(height: 12)
+                .dustAnimation(memory.used, duration: 0.4)
             HStack(spacing: 4) {
                 ForEach(segments.indices, id: \.self) { i in
                     if i > 0 { Spacer(minLength: 4) }
@@ -147,7 +152,7 @@ private struct ProcessRow: View {
                 Text(Format.size(group.memory, ram: true)).frame(width: 88, alignment: .trailing)
                     .foregroundStyle(byCPU ? .secondary : .primary)
             }.monospacedDigit().padding(.vertical, 8).contentShape(Rectangle())
-        }.buttonStyle(.plain)
+        }.buttonStyle(DustRowButtonStyle())
         if open {
             ForEach(group.entries) { entry in
                 HStack(spacing: 12) {
@@ -157,6 +162,7 @@ private struct ProcessRow: View {
                     Text(Format.percent(entry.cpu)).frame(width: 80, alignment: .trailing)
                     Text(Format.size(entry.memory, ram: true)).frame(width: 88, alignment: .trailing)
                 }.font(.callout).monospacedDigit().padding(.leading, 64).padding(.bottom, 8)
+                    .transition(.opacity)
             }
         }
     }

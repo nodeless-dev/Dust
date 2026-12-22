@@ -11,6 +11,7 @@ struct Review: Identifiable {
     let title: String
     let items: [Candidate]
     let hint: String
+    var cleanup = false
 }
 
 struct Point: Identifiable {
@@ -43,6 +44,8 @@ struct Point: Identifiable {
 @Observable final class AppModel {
     var page: Page = .analysis
     var report: Report?
+    var cleanupSelection = Set<URL>()
+    var analysisStage: CleanupCategory = .caches
     var inventory: Inventory?
     var appSelection = Set<URL>()
     var appSearch = ""
@@ -57,7 +60,7 @@ struct Point: Identifiable {
     var brewProgress = ""
     var monitor = Monitor()
     var visible = true
-    var lastOptions = Set<CleanupCategory>()
+    @ObservationIgnored private var scanID = UUID()
     @ObservationIgnored private var worker: Task<Void, Never>?
 
     func refresh() {
@@ -89,6 +92,7 @@ struct Point: Identifiable {
             case .check: break
             case .upgrade, .update:
                 report = nil
+                cleanupSelection.removeAll()
                 inventory = nil
                 listing = nil
                 folderStack = []
@@ -126,8 +130,10 @@ struct Point: Identifiable {
     }
 
     func scan() {
-        let downloads = UserDefaults.standard.bool(forKey: "downloads")
-        let trash = UserDefaults.standard.bool(forKey: "trash")
+        guard job == nil, !deleting, review == nil else { return }
+        let id = UUID()
+        scanID = id
+        analysisStage = .caches
         let cleaner: Cleaner
         #if DEBUG
         if let fixture = ProcessInfo.processInfo.environment["DUST_FIXTURE"], fixture.hasPrefix("/private/tmp/DustCheck.") {
@@ -136,13 +142,16 @@ struct Point: Identifiable {
         #else
         cleaner = Cleaner()
         #endif
-        start(.analysis) {
-            try cleaner.scan(downloads: downloads, trash: trash)
+        start(.analysis) { [self] in
+            try cleaner.scan(progress: { category in
+                Task { @MainActor [weak self] in
+                    guard let self, self.scanID == id, self.job == .analysis else { return }
+                    self.analysisStage = category
+                }
+            })
         } finish: { result in
             self.report = result
-            self.lastOptions = Set(CleanupCategory.allCases.filter {
-                ($0 != .downloads || downloads) && ($0 != .trash || trash)
-            })
+            self.cleanupSelection = result.defaultSelection
         }
     }
 
@@ -173,18 +182,23 @@ struct Point: Identifiable {
         }
     }
 
-    func examine(_ category: CleanupCategory? = nil) {
+    func examine(_ category: CleanupCategory) {
         guard let report else { return }
-        let items = category.map { report.groups[$0] ?? [] } ?? report.items
+        let items = report.groups[category] ?? []
         let hint = switch category {
         case .remains: "L’app associée n’a pas été identifiée. Vérifiez chaque cache."
         case .tools: "Ces caches peuvent nécessiter de nouveaux téléchargements ou une recompilation."
-        case .downloads: "Fichiers de plus de 30 jours ou d’au moins 500 Mo. Vérifiez vos documents."
+        case .downloads: "Fichiers des téléchargements. Vérifiez les documents que vous souhaitez conserver."
+        case .installers: "Images disque et installateurs détectés dans vos fichiers."
+        case .large: "Fichiers d’au moins 500 Mo. Vérifiez leur contenu avant de les supprimer."
+        case .old: "Fichiers d’au moins 10 Mo modifiés il y a plus de 90 jours."
+        case .duplicates: "Copies identiques d’au moins 1 Mo. Un exemplaire est protégé pour chaque groupe."
+        case .backups: "Sauvegardes iOS et archives Xcode. Conservez les sauvegardes nécessaires."
         case .trash: "Seuls les éléments cochés seront effacés de la Corbeille."
         case .logs: "Journaux et rapports de diagnostic de plus de sept jours."
         default: "Cochez les éléments à supprimer. Fermez d’abord les apps concernées."
         }
-        review = Review(title: category?.rawValue ?? "Examiner les fichiers", items: items, hint: hint)
+        review = Review(title: category.rawValue, items: items, hint: hint, cleanup: true)
     }
 
     func examineApps(reset: Bool) {
@@ -197,7 +211,19 @@ struct Point: Identifiable {
     }
 
     func erase(_ items: [Candidate]) {
-        guard !deleting, !items.isEmpty, job == nil, review != nil else { return }
+        guard review != nil else { return }
+        performErase(items)
+    }
+
+    func eraseCleanupSelection(_ items: [Candidate]) {
+        guard let report, review == nil else { return }
+        let current = Set(report.items.filter { $0.selectable && cleanupSelection.contains($0.id) }.map(\.id))
+        guard current == Set(items.map(\.id)) else { return }
+        performErase(items)
+    }
+
+    private func performErase(_ items: [Candidate]) {
+        guard !deleting, !items.isEmpty, job == nil else { return }
         deleting = true
         Task {
             let result = await Self.background { Deletion.erase(items) }
@@ -205,6 +231,7 @@ struct Point: Identifiable {
             review = nil
             inventory = nil
             report = nil
+            cleanupSelection.removeAll()
             listing = nil
             folderStack = []
             appSelection.removeAll()

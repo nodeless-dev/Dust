@@ -8,7 +8,7 @@ Nécessite macOS 26 ou ultérieur. Compatible avec les Mac Apple Silicon et Inte
 
 ## Fonctionnalités
 
-- Analyser les fichiers et libérer de l’espace après confirmation.
+- Analyser les caches, journaux, téléchargements, installateurs, fichiers volumineux et anciens, doublons, sauvegardes et la Corbeille, puis sélectionner les éléments à supprimer.
 - Surveiller le processeur, la mémoire, la batterie et les processus.
 - Explorer l’occupation du stockage par dossier.
 - Désinstaller les applications tierces et examiner leurs fichiers associés.
@@ -21,7 +21,9 @@ Téléchargez et décompressez l’archive ZIP, puis déplacez Dust dans Applica
 
 Les mises à jour suivantes sont accessibles depuis le menu **Dust → Rechercher les mises à jour…** et les réglages. Elles sont vérifiées cryptographiquement par Sparkle.
 
-Les suppressions de fichiers sont définitives après confirmation. Vérifiez la sélection avant de procéder.
+Les éléments supprimables de moins de 500 Mo sont présélectionnés. Les suppressions de fichiers sont définitives après confirmation. Vérifiez la sélection avant de procéder.
+
+L’analyse explore les dossiers personnels accessibles sur le volume local. Les fichiers d’au moins 500 Mo, ceux d’au moins 10 Mo modifiés il y a plus de 90 jours et les doublons exacts d’au moins 1 Mo sont regroupés pour examen. Les bibliothèques d’applications, les fichiers uniquement en ligne et les liens symboliques sont exclus de cette exploration.
 
 ## Compilation
 

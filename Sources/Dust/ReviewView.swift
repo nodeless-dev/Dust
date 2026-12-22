@@ -9,7 +9,8 @@ struct ReviewView: View {
     @State private var query = ""
     @State private var confirmation = false
 
-    private var selected: [Candidate] { review.items.filter { marked.contains($0.id) && $0.selectable } }
+    private var selection: Set<URL> { review.cleanup ? model.cleanupSelection : marked }
+    private var selected: [Candidate] { review.items.filter { selection.contains($0.id) && $0.selectable } }
     private var filtered: [Candidate] {
         query.isEmpty ? review.items : review.items.filter {
             $0.id.path.localizedCaseInsensitiveContains(query) || $0.label.localizedCaseInsensitiveContains(query)
@@ -23,8 +24,12 @@ struct ReviewView: View {
             List(filtered) { item in
                 HStack(spacing: 12) {
                     if item.selectable {
-                        Toggle(item.node.name, isOn: Binding(get: { marked.contains(item.id) }, set: {
-                            if $0 { marked.insert(item.id) } else { marked.remove(item.id) }
+                        Toggle(item.node.name, isOn: Binding(get: { selection.contains(item.id) }, set: {
+                            if review.cleanup {
+                                if $0 { model.cleanupSelection.insert(item.id) } else { model.cleanupSelection.remove(item.id) }
+                            } else {
+                                if $0 { marked.insert(item.id) } else { marked.remove(item.id) }
+                            }
                         })).labelsHidden().toggleStyle(.checkbox)
                     } else {
                         Image(systemName: "lock.fill").foregroundStyle(.secondary)
@@ -52,16 +57,20 @@ struct ReviewView: View {
                     ProgressView().controlSize(.small)
                     Text("Suppression en cours…")
                 } else {
-                    Text("\(marked.count) sélectionné\(marked.count > 1 ? "s" : "") · \(Format.size(selected.reduce(0) { $0 + $1.node.bytes }))")
+                    Text("\(selected.count) sélectionné\(selected.count > 1 ? "s" : "") · \(Format.size(selected.reduce(0) { $0 + $1.node.bytes }))")
                         .foregroundStyle(.secondary).monospacedDigit()
+                        .contentTransition(.numericText())
                 }
                 Spacer()
                 Button("Fermer") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Supprimer…", role: .destructive) { confirmation = true }
-                    .disabled(marked.isEmpty)
+                    .disabled(selected.isEmpty)
             }
         }.padding(24).frame(width: 720, height: 508).noInitialFocus()
         .disabled(model.deleting).interactiveDismissDisabled(model.deleting)
+        .dustAnimation(selected.count)
+        .dustAnimation(query)
+        .dustAnimation(model.deleting)
         .sheet(isPresented: $confirmation) {
             Confirmation(items: selected) { items in
                 confirmation = false

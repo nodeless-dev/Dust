@@ -9,135 +9,208 @@ extension CleanupCategory {
         case .tools: "chevron.left.forwardslash.chevron.right"
         case .logs: "doc.text"
         case .downloads: "arrow.down.circle"
+        case .installers: "shippingbox"
+        case .large: "externaldrive"
+        case .old: "clock"
+        case .duplicates: "doc.on.doc"
+        case .backups: "archivebox"
         case .trash: "trash"
         }
     }
 
     var tint: Color {
         switch self {
-        case .caches: .jade
-        case .tools: .lake
-        case .remains: .amber
-        case .logs: .secondary
-        case .downloads: .cyan
-        case .trash: .secondary
+        case .caches, .duplicates: .jade
+        case .tools, .large: .lake
+        case .remains, .old, .backups: .amber
+        case .downloads, .installers: .cyan
+        case .logs, .trash: .secondary
+        }
+    }
+
+    var scanningLabel: String {
+        switch self {
+        case .caches: "Analyse des caches…"
+        case .tools: "Analyse des fichiers de développement…"
+        case .logs: "Analyse des journaux…"
+        case .backups: "Recherche des sauvegardes et archives…"
+        case .large: "Exploration des fichiers personnels…"
+        case .duplicates: "Vérification des doublons…"
+        case .downloads: "Classement des fichiers…"
+        case .trash: "Analyse de la Corbeille…"
+        default: "Analyse en cours…"
         }
     }
 }
 
 struct AnalysisView: View {
     @Environment(AppModel.self) private var model
-    @AppStorage("downloads") private var downloads = false
-    @AppStorage("trash") private var trash = false
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @State private var confirmation = false
+
+    private var scanning: Bool { model.job == .analysis }
+    private var showingResults: Bool { model.report != nil && !scanning }
+    private var selection: [Candidate] {
+        (model.report?.items ?? []).filter { model.cleanupSelection.contains($0.id) && $0.selectable }
+    }
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 28) {
-                HStack(spacing: 40) {
-                    DiskGauge(volume: model.monitor.reading.volume, report: model.report)
-                        .frame(maxWidth: .infinity)
-                    VStack(alignment: .leading, spacing: 16) {
-                        HStack {
-                            Heading(title: "Nettoyage", subtitle: subtitle)
-                            Spacer()
-                            if let report = model.report { PartialWarning(count: report.missed) }
-                        }.gridProbe("titre", area: "nettoyage")
-                        VStack(spacing: 0) {
-                            ForEach(CleanupCategory.allCases) { group in
-                                row(group)
-                                if group != .trash { Divider().padding(.leading, 40) }
-                            }
-                        }.gridProbe("catégories", area: "nettoyage")
-                        primaryAction.gridProbe("action", area: "nettoyage")
-                    }.gridArea("nettoyage", inset: 0)
-                    .frame(minWidth: 404, maxWidth: .infinity)
-                }.gridProbe("analyse", area: "accueil")
-                Summary(monitor: model.monitor).gridProbe("ressources", area: "accueil")
+        GeometryReader { proxy in
+            ScrollView {
+                ZStack {
+                    if showingResults, let report = model.report {
+                        results(report)
+                            .transition(.opacity.combined(with: .scale(scale: reduced ? 1 : 0.98)))
+                    } else {
+                        landing
+                            .transition(.opacity.combined(with: .scale(scale: reduced ? 1 : 0.98)))
+                    }
+                }
+                .frame(maxWidth: 1120)
+                .frame(maxWidth: .infinity, minHeight: max(0, proxy.size.height - 40))
+                .padding(.horizontal, 40).padding(.vertical, 20)
             }
-            .padding(.horizontal, 40).padding(.vertical, 20).gridArea("accueil")
-            .frame(maxWidth: 1120)
-            .frame(maxWidth: .infinity)
-        }.scrollBounceBehavior(.basedOnSize)
-    }
-
-    private var subtitle: String {
-        if let report = model.report {
-            return "Dernière analyse à " + report.date.formatted(date: .omitted, time: .shortened)
+            .scrollBounceBehavior(.basedOnSize)
         }
-        return "Les téléchargements et la Corbeille sont facultatifs."
+        .dustAnimation(showingResults)
+        .dustAnimation(scanning)
+        .sheet(isPresented: $confirmation) {
+            Confirmation(items: selection) { items in
+                confirmation = false
+                model.eraseCleanupSelection(items)
+            }
+        }
     }
 
-    @ViewBuilder private func row(_ category: CleanupCategory) -> some View {
-        let optional = category == .downloads || category == .trash
-        let enabled = category == .downloads ? $downloads : $trash
-        let items = model.report?.groups[category] ?? []
-        let scanned = model.report != nil && model.lastOptions.contains(category)
-        HStack(spacing: 12) {
-            Image(systemName: category.symbol).font(.system(size: 16, weight: .medium))
-                .foregroundStyle(category.tint)
-                .frame(width: 28, height: 28)
-                .background(category.tint.opacity(0.10), in: RoundedRectangle(cornerRadius: 8))
-            Text(category.rawValue).font(.system(size: 14, weight: .medium)).lineLimit(1)
-            Spacer(minLength: 4)
-            if scanned {
-                Text(Format.size(items.reduce(0) { $0 + $1.node.bytes }))
-                    .monospacedDigit().foregroundStyle(items.isEmpty ? .secondary : .primary)
-                Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
-            } else if optional {
-                Toggle(category.rawValue, isOn: enabled).toggleStyle(.switch).labelsHidden().controlSize(.small)
+    private var landing: some View {
+        VStack(spacing: 32) {
+            DiskGauge(volume: model.monitor.reading.volume, report: nil, scanning: scanning)
+            VStack(spacing: 12) {
+                if scanning {
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small)
+                        Text(model.analysisStage.scanningLabel)
+                            .foregroundStyle(.secondary)
+                            .contentTransition(.opacity)
+                    }.frame(height: 32)
+                    .dustAnimation(model.analysisStage)
+                    Button("Annuler l’analyse") { model.cancel() }
+                        .buttonStyle(.borderless)
+                } else {
+                    Button { model.scan() } label: {
+                        Label("Analyser le Mac", systemImage: "magnifyingglass")
+                            .font(.system(size: 15, weight: .semibold))
+                            .frame(maxWidth: .infinity).padding(.vertical, 4)
+                    }
+                    .buttonStyle(.borderedProminent).controlSize(.extraLarge)
                     .disabled(model.job != nil)
-            } else {
-                Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.jade)
-                    .accessibilityLabel("Inclus")
+                }
             }
+            .frame(width: 384)
         }
-        .padding(.vertical, 8).contentShape(Rectangle())
-        .modifier(CleanupCategoryAction(active: scanned, disabled: model.job != nil) { model.examine(category) })
+        .frame(maxWidth: .infinity)
     }
 
-    private var primaryAction: some View {
-        HStack(spacing: 12) {
-            let ready = model.report != nil && model.lastOptions.contains(.downloads) == downloads
-                && model.lastOptions.contains(.trash) == trash
+    private func results(_ report: Report) -> some View {
+        return HStack(spacing: 40) {
+            DiskGauge(volume: model.monitor.reading.volume, report: report, scanning: false)
+                .frame(maxWidth: .infinity)
+            VStack(alignment: .leading, spacing: 16) {
+                HStack {
+                    Heading(title: "Nettoyage", subtitle: "Dernière analyse à " + report.date.formatted(date: .omitted, time: .shortened))
+                    Spacer(minLength: 4)
+                    PartialWarning(count: report.missed)
+                }.gridProbe("titre", area: "nettoyage")
+
+                VStack(spacing: 0) {
+                    ForEach(CleanupCategory.allCases) { group in
+                        row(group, items: report.groups[group] ?? [])
+                        if group != .trash { Divider().padding(.leading, 32) }
+                    }
+                }.gridProbe("catégories", area: "nettoyage")
+
+                VStack(spacing: 8) {
+                    if !selection.isEmpty {
+                        HStack {
+                            Text("\(selection.count) éléments sélectionnés")
+                            Spacer()
+                            Text(Format.size(selection.reduce(0) { $0 + $1.node.bytes }))
+                                .monospacedDigit().contentTransition(.numericText())
+                        }.font(.callout).foregroundStyle(.secondary)
+                    }
+                    HStack(spacing: 12) {
+                        Button(role: .destructive) { confirmation = true } label: {
+                            HStack(spacing: 8) {
+                                if model.deleting { ProgressView().controlSize(.small) }
+                                else { Image(systemName: "trash") }
+                                Text(model.deleting ? "Suppression…" : "Supprimer")
+                                    .contentTransition(.opacity)
+                            }.font(.system(size: 15, weight: .semibold))
+                                .frame(maxWidth: .infinity).padding(.vertical, 4)
+                        }.buttonStyle(.borderedProminent).controlSize(.extraLarge)
+                            .disabled(model.job != nil || model.deleting || selection.isEmpty)
+                        Button("Nouvelle analyse") { model.scan() }
+                            .controlSize(.large).disabled(model.job != nil || model.deleting)
+                    }
+                }.gridProbe("action", area: "nettoyage")
+                    .dustAnimation(selection.count)
+                    .dustAnimation(model.deleting)
+            }.gridArea("nettoyage", inset: 0)
+                .frame(minWidth: 404, maxWidth: .infinity)
+        }.gridProbe("analyse", area: "accueil").gridArea("accueil", inset: 0)
+    }
+
+    private func row(_ category: CleanupCategory, items: [Candidate]) -> some View {
+        let selectable = items.filter(\.selectable)
+        let ids = Set(selectable.map(\.id))
+        let count = model.cleanupSelection.intersection(ids).count
+        let allSelected = !ids.isEmpty && count == ids.count
+        let size = selectable.reduce(0) { $0 + $1.node.bytes }
+        return HStack(spacing: 8) {
+            Button { model.examine(category) } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: category.symbol).font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(category.tint)
+                        .frame(width: 24, height: 24)
+                        .background(category.tint.opacity(0.10), in: RoundedRectangle(cornerRadius: 8))
+                    Text(category.rawValue).font(.system(size: 13, weight: .medium))
+                        .lineLimit(1).help(category.rawValue)
+                    Spacer(minLength: 4)
+                    Text(Format.size(size)).monospacedDigit()
+                        .foregroundStyle(items.isEmpty ? .secondary : .primary)
+                        .contentTransition(.numericText())
+                    Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
+                }.contentShape(Rectangle())
+            }.buttonStyle(DustRowButtonStyle())
+                .disabled(items.isEmpty || model.job != nil || model.deleting)
             Button {
-                if ready { model.examine() } else { model.scan() }
+                if allSelected { model.cleanupSelection.subtract(ids) }
+                else { model.cleanupSelection.formUnion(ids) }
             } label: {
-                Label(ready ? "Examiner les fichiers" : "Analyser le Mac",
-                      systemImage: ready ? "list.bullet" : "magnifyingglass")
-                    .font(.system(size: 15, weight: .semibold)).frame(maxWidth: .infinity).padding(.vertical, 4)
-            }.buttonStyle(.borderedProminent).controlSize(.extraLarge)
-                .disabled(model.job != nil || (ready && model.report?.items.isEmpty == true))
-            if model.report != nil {
-                Button { model.report = nil } label: { Image(systemName: "slider.horizontal.3") }
-                    .controlSize(.large).help("Modifier les emplacements")
-            }
-        }
-    }
-}
-
-private struct CleanupCategoryAction: ViewModifier {
-    let active: Bool
-    let disabled: Bool
-    let action: () -> Void
-    @State private var hovered = false
-    func body(content: Content) -> some View {
-        if active {
-            Button(action: action) {
-                content.background(.primary.opacity(hovered ? 0.045 : 0), in: RoundedRectangle(cornerRadius: 8))
-            }.buttonStyle(.plain).onHover { hovered = $0 }.disabled(disabled)
-        } else { content }
+                Image(systemName: allSelected ? "checkmark.square.fill" : count > 0 ? "minus.square.fill" : "square")
+                    .font(.system(size: 16))
+                    .foregroundStyle(count > 0 ? Color.jade : .secondary)
+                    .contentTransition(.symbolEffect(.replace))
+            }.buttonStyle(.plain)
+                .disabled(ids.isEmpty || model.job != nil || model.deleting)
+                .accessibilityLabel("Sélectionner " + category.rawValue)
+                .accessibilityValue("\(count) sur \(ids.count)")
+                .help(allSelected ? "Désélectionner la catégorie" : "Sélectionner la catégorie")
+        }.padding(.vertical, 4)
+            .dustAnimation(count)
     }
 }
 
 private struct DiskGauge: View {
     let volume: Volume?
     let report: Report?
+    let scanning: Bool
     @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var appeared = false
 
     private var fraction: Double {
         guard let volume, volume.total > 0 else { return 0 }
-        return Double(volume.used) / Double(volume.total)
+        return min(1, max(0, Double(volume.used) / Double(volume.total)))
     }
 
     var body: some View {
@@ -151,16 +224,31 @@ private struct DiskGauge: View {
                     .stroke(AngularGradient(colors: [.sea, .sea, .jade, .sea],
                                             center: .center), style: StrokeStyle(lineWidth: 16, lineCap: .round))
                     .rotationEffect(.degrees(-90)).padding(20)
-                    .animation(reduced ? nil : .smooth(duration: 0.66), value: appeared)
+                    .dustAnimation(appeared, duration: 0.66)
+                    .dustAnimation(fraction, duration: 0.66)
+                if scanning && !reduced {
+                    TimelineView(.animation(minimumInterval: 1.0 / 30)) { context in
+                        Circle().trim(from: 0, to: 0.22)
+                            .stroke(AngularGradient(colors: [.clear, .jade, .clear],
+                                                    center: .center, startAngle: .zero, endAngle: .degrees(90)),
+                                    style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                            .rotationEffect(.degrees(context.date.timeIntervalSinceReferenceDate
+                                .truncatingRemainder(dividingBy: 2) * 180))
+                            .padding(8)
+                    }.accessibilityHidden(true)
+                }
                 VStack(spacing: 8) {
                     Image(systemName: report == nil ? "internaldrive" : "sparkles")
                         .font(.system(size: 24, weight: .medium)).foregroundStyle(Color.jade)
+                        .contentTransition(.symbolEffect(.replace))
                     Text((report?.bytes ?? volume?.available).map { Format.size($0) } ?? "—")
                         .font(.system(size: 40, weight: .bold, design: .rounded))
                         .monospacedDigit().tracking(-1).lineLimit(1).minimumScaleFactor(0.7)
+                        .contentTransition(.numericText())
                     Text(report == nil ? "disponibles" : "à examiner").font(.title3).foregroundStyle(.secondary)
                 }.padding(.horizontal, 44)
-            }.frame(maxWidth: 288, maxHeight: 288).aspectRatio(1, contentMode: .fit)
+                    .dustAnimation(report?.bytes ?? volume?.available)
+            }.frame(maxWidth: 304, maxHeight: 304).aspectRatio(1, contentMode: .fit)
                 .accessibilityElement(children: .combine)
                 .onChange(of: volume?.total, initial: true) { _, value in if value != nil { appeared = true } }
             if let volume {
@@ -168,59 +256,9 @@ private struct DiskGauge: View {
                     Circle().fill(Color.sea).frame(width: 8, height: 8)
                     Text("\(Format.size(volume.used)) utilisés sur \(Format.size(volume.total))")
                         .foregroundStyle(.secondary).monospacedDigit()
-                }
+                        .contentTransition(.numericText())
+                }.dustAnimation(volume.used)
             }
         }
-    }
-}
-
-private struct Summary: View {
-    @Environment(AppModel.self) private var model
-    let monitor: Monitor
-    var body: some View {
-        let reading = monitor.reading
-        VStack(spacing: 12) {
-            HStack {
-                Text("État du Mac").font(.title3.bold())
-                Spacer()
-                Button { model.page = .performance } label: {
-                    HStack(spacing: 4) {
-                        Text("Performances")
-                        Image(systemName: "chevron.right").font(.caption.bold())
-                    }.foregroundStyle(Color.jade)
-                }.buttonStyle(.plain)
-            }
-            HStack(spacing: 20) {
-                metric("Processeur", value: Format.percent(reading.cpu), icon: "cpu") {
-                    Sparkline(history: monitor.history, key: \.cpu, tint: .sea)
-                }
-                Divider().frame(height: 48)
-                metric("Mémoire", value: reading.memory.map { Format.size($0.used, ram: true) } ?? "—", icon: "memorychip") {
-                    if let m = reading.memory { Meter(value: m.fraction, color: m.color) }
-                }
-                Divider().frame(height: 48)
-                let power = reading.power
-                metric("Batterie", value: power.map { "\($0.percent) %" } ?? "—", icon: "bolt") {
-                    if let power {
-                        HStack(spacing: 2) {
-                            ForEach(0..<16, id: \.self) { i in
-                                RoundedRectangle(cornerRadius: 2).fill(i * 100 < power.percent * 16 ? Color.sea : .line)
-                            }
-                        }.frame(height: 20)
-                    }
-                }
-            }.padding(.horizontal, 24).padding(.vertical, 20).surface()
-        }
-    }
-
-    private func metric<Graphic: View>(_ title: String, value: String, icon: String,
-                                       @ViewBuilder graphic: () -> Graphic) -> some View {
-        HStack(spacing: 20) {
-            VStack(alignment: .leading, spacing: 4) {
-                Label(title, systemImage: icon).foregroundStyle(.secondary)
-                Text(value).font(.system(size: 24, weight: .semibold, design: .rounded)).monospacedDigit()
-            }.fixedSize()
-            graphic().frame(maxWidth: .infinity).frame(height: 40)
-        }.frame(maxWidth: .infinity, alignment: .leading)
     }
 }

@@ -67,6 +67,10 @@ struct ApplicationsView: View {
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }.pagePadding().gridArea("apps")
+        .dustAnimation(model.inventory != nil)
+        .dustAnimation(model.appSelection)
+        .dustAnimation(model.appSearch)
+        .dustAnimation(byName)
         .onAppear { if model.inventory == nil { model.loadApps() } }
     }
 }

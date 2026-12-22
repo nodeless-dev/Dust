@@ -31,6 +31,10 @@ enum Snapshot {
                     NSApp.activate()
                     model.page = page
                     model.visible = true
+                    if page == .analysis {
+                        model.report = nil
+                        model.cleanupSelection.removeAll()
+                    }
                     if page == .brew && model.brewStatus == nil { model.brew(.check) }
                     if page == .storage { model.explore([Bundle.main.bundleURL.appending(path: "Contents")]) }
                     try? await Task.sleep(for: .seconds(page == .performance ? 4.5 : 1.3))
@@ -40,6 +44,14 @@ enum Snapshot {
                     try? await Task.sleep(for: .milliseconds(400))
                     print("SNAPSHOT", page.rawValue, model.visible, model.monitor.reading.processes.count, model.inventory?.apps.count ?? 0, NSApp.isActive)
                     capture(to: "\(dir)/\(page.rawValue)-\(mode).png")
+                    if page == .analysis, env["DUST_FIXTURE"]?.hasPrefix("/private/tmp/DustCheck.") == true {
+                        model.scan()
+                        for _ in 0..<90 where model.job != nil {
+                            try? await Task.sleep(for: .milliseconds(300))
+                        }
+                        try? await Task.sleep(for: .milliseconds(500))
+                        capture(to: "\(dir)/Analyse-results-\(mode).png")
+                    }
                 }
             }
             if only == nil || only?.contains("settings") == true {

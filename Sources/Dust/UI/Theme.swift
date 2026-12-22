@@ -104,6 +104,7 @@ struct Sparkline: View {
         }
         .chartYScale(domain: 0...1).chartXAxis(.hidden).chartYAxis(.hidden)
         .padding(4).accessibilityHidden(true)
+        .dustAnimation(values.last?.id, duration: 0.4)
     }
 }
 
@@ -116,6 +117,8 @@ struct Meter: View {
                 Capsule().fill(color).frame(width: proxy.size.width * min(1, max(0, value)))
             }
         }.frame(height: 8)
+            .dustAnimation(value, duration: 0.4)
+            .dustAnimation(color)
     }
 }
 
@@ -132,6 +135,7 @@ struct AppIcon: View {
                 let fetched = await Self.fetch(path)
                 if !Task.isCancelled { icon = fetched }
             }
+            .dustAnimation(icon != nil)
     }
 
     @concurrent nonisolated static func fetch(_ path: String) async -> sending NSImage {
@@ -147,5 +151,32 @@ struct PartialWarning: View {
                 .font(.callout).foregroundStyle(.secondary)
                 .help("Certains éléments sont inaccessibles ou ont changé pendant l’analyse. Les tailles peuvent être incomplètes.")
         }
+    }
+}
+
+// Consistent, interruptible motion with the system's Reduce Motion preference.
+extension View {
+    func dustAnimation<Value: Equatable>(_ value: Value, duration: Double = 0.28) -> some View {
+        modifier(DustMotion(value: value, duration: duration))
+    }
+}
+
+private struct DustMotion<Value: Equatable>: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    let value: Value
+    let duration: Double
+
+    func body(content: Content) -> some View {
+        content.animation(reduced ? nil : .smooth(duration: duration), value: value)
+    }
+}
+
+struct DustRowButtonStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .opacity(configuration.isPressed ? 0.72 : 1)
+            .scaleEffect(configuration.isPressed && !reduced ? 0.985 : 1)
+            .dustAnimation(configuration.isPressed, duration: 0.16)
     }
 }

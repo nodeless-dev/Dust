@@ -37,7 +37,7 @@ struct StorageView: View {
                                     let node = top[i]
                                     Button { navigate(node) } label: {
                                         block(node.name, size: node.bytes, color: colors[i % colors.count], selected: hovered == node.id)
-                                    }.buttonStyle(.plain)
+                                    }.buttonStyle(DustRowButtonStyle())
                                         .help("\(node.name) · \(Format.size(node.bytes))")
                                         .onHover { hovered = $0 ? node.id : nil }
                                         .accessibilityLabel(node.name + ", " + Format.size(node.bytes))
@@ -59,12 +59,14 @@ struct StorageView: View {
                                     Text(Format.size(node.bytes)).foregroundStyle(.secondary).monospacedDigit()
                                     Image(systemName: node.directory ? "chevron.right" : "magnifyingglass").font(.caption)
                                 }.padding(.vertical, 8).contentShape(Rectangle())
-                            }.buttonStyle(.plain).help(node.url.path)
+                            }.buttonStyle(DustRowButtonStyle()).help(node.url.path)
                                 .listRowBackground(hovered == node.id ? Color.sea.opacity(0.13) : Color.clear)
                                 .onHover { hovered = $0 ? node.id : nil }
                                 .contextMenu { Button("Afficher dans le Finder") { reveal(node.id) } }
                         }.listStyle(.inset).scrollContentBackground(.hidden).surface().frame(minWidth: 288, maxWidth: 344)
                     }.disabled(model.job != nil).gridProbe("carte", area: "disque")
+                        .id(model.folderStack.last)
+                        .transition(.opacity)
                 }
             } else {
                 Spacer()
@@ -81,6 +83,8 @@ struct StorageView: View {
                 Spacer()
             }
         }.pagePadding().gridArea("disque")
+            .dustAnimation(model.folderStack)
+            .dustAnimation(hovered, duration: 0.18)
     }
 
     private func block(_ title: String, size: Int64, color: Color, selected: Bool) -> some View {

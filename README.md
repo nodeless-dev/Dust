@@ -1,15 +1,35 @@
 # Dust
 
-Utilitaire natif pour macOS 26 ou ultérieur. SwiftUI, AppKit, Charts, Mach et IOKit. Aucune bibliothèque externe.
+Dust est un utilitaire natif pour analyser, entretenir et surveiller son Mac.
 
-- Analyse à la demande. Les téléchargements et la Corbeille sont facultatifs. Les résidus possibles sont des caches sans application identifiée.
-- Performances du Mac, historique court, pression mémoire, autonomie et capacité estimée selon le matériel. Le regroupement des processus est approximatif pour les services partagés.
-- Stockage par dossier en lecture seule. Les tailles sur disque ne garantissent pas le gain réel sur APFS.
-- Désinstallation des apps tierces accessibles dans les deux dossiers Applications. Les données personnelles associées et les agents sont protégés. La réinitialisation est partielle.
-- Mises à jour via Homebrew installé dans /opt/homebrew ou /usr/local. La recherche utilise brew outdated. Actualiser Homebrew lance brew update. Les mises à niveau sélectionnées peuvent entraîner des changements de dépendances.
+[Télécharger Dust](https://github.com/nodeless-dev/Dust/releases/latest)
 
-**La suppression est définitive après confirmation.** Vérifiez chaque chemin et sauvegardez vos données. Les opérations sur plusieurs fichiers ne sont pas atomiques. Les autorisations macOS peuvent limiter les résultats.
+Nécessite macOS 26 ou ultérieur. Compatible avec les Mac Apple Silicon et Intel.
+
+## Fonctionnalités
+
+- Analyser les fichiers et libérer de l’espace après confirmation.
+- Surveiller le processeur, la mémoire, la batterie et les processus.
+- Explorer l’occupation du stockage par dossier.
+- Désinstaller les applications tierces et examiner leurs fichiers associés.
+- Gérer les mises à jour des paquets Homebrew.
+- Installer les nouvelles versions de Dust directement depuis l’application.
+
+## Installation
+
+Téléchargez et décompressez l’archive ZIP, puis déplacez Dust dans Applications. La distribution utilise une signature locale et n’est pas notarisée par Apple. macOS peut demander une autorisation à la première ouverture.
+
+Les mises à jour suivantes sont accessibles depuis le menu **Dust → Rechercher les mises à jour…** et les réglages. Elles sont vérifiées cryptographiquement par Sparkle.
+
+Les suppressions de fichiers sont définitives après confirmation. Vérifiez la sélection avant de procéder.
 
 ## Compilation
 
-Avec Xcode 26 ou supérieur, lancer `./build.sh --zip` pour installer Dust dans ~/Applications et produire le ZIP universel dans dist. La signature par défaut est locale, sans notarisation. Exécuter `tools/selftest.sh` pour les tests. Pour les captures, lancer `./build.sh --debug` puis `tools/snap.sh`.
+Xcode 26 ou ultérieur est requis.
+
+```sh
+./build.sh --open
+tools/selftest.sh
+```
+
+Pour produire une archive universelle, utilisez `./build.sh --zip`. La publication des mises à jour nécessite la clé de signature Sparkle conservée dans le trousseau du mainteneur. `tools/appcast.sh` génère le flux signé destiné à la release GitHub.

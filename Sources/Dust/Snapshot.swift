@@ -62,7 +62,7 @@ enum Snapshot {
 
     /// Captures the real window with screencapture, so glass, sidebars, and
     /// materials look exactly as on screen. That needs Screen Recording
-    /// permission for the app that started this one (your terminal, or Claude).
+    /// permission for the process that launched the capture.
     /// Without it, falls back to drawing the view hierarchy, which leaves
     /// sidebars and glass blank.
     private static func capture(to path: String, window: NSWindow? = nil) {

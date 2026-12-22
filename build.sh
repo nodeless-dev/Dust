@@ -18,7 +18,7 @@ done
 if (( package )) && [[ "$config" == debug ]]; then echo "Use a release build for distribution."; exit 1; fi
 
 scratch="$HOME/Library/Developer/Dust/build"
-params=(-c "$config" --scratch-path "$scratch" "${architectures[@]}")
+params=(-c "$config" --scratch-path "$scratch" "${architectures[@]}" -Xlinker -rpath -Xlinker '@executable_path/../Frameworks')
 swift build "${params[@]}"
 bin=$(swift build "${params[@]}" --show-bin-path)/Dust
 if (( package )); then archs=$(lipo -archs "$bin"); [[ "$archs" == *arm64* && "$archs" == *x86_64* ]] || exit 1; fi
@@ -32,12 +32,23 @@ mkdir -p "$HOME/Applications"
 work=$(mktemp -d "$HOME/Applications/.Dust.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 app="$work/Dust.app"
-mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$app/Contents/Frameworks"
 cp -X "$bin" "$app/Contents/MacOS/Dust"
+if [[ "$(otool -l "$app/Contents/MacOS/Dust")" == *"path ${bin:h}/PackageFrameworks (offset "* ]]; then
+  install_name_tool -delete_rpath "${bin:h}/PackageFrameworks" "$app/Contents/MacOS/Dust"
+fi
 cp -X "$car" Resources/AppIcon.icns "$app/Contents/Resources/"
+framework="$app/Contents/Frameworks/Sparkle.framework"
+ditto "$scratch/artifacts/sparkle/Sparkle/Sparkle.xcframework/macos-arm64_x86_64/Sparkle.framework" "$framework"
 sed -e "s/__BUILD__/$(date +%Y%m%d%H%M)/" Info.plist.in > "$app/Contents/Info.plist"
 plutil -lint "$app/Contents/Info.plist"
-codesign --force --options runtime --sign "${SIGN_IDENTITY:--}" "$app"
+if [[ "${SIGN_IDENTITY:--}" == - ]]; then
+  codesign --force --sign - "$app"
+else
+  for helper in "$framework/Versions/B/XPCServices/"*.xpc "$framework/Versions/B/Updater.app" "$framework/Versions/B/Autoupdate" "$framework" "$app"; do
+    codesign --force --options runtime --timestamp --sign "$SIGN_IDENTITY" "$helper"
+  done
+fi
 codesign --verify --strict --deep "$app"
 
 target="$HOME/Applications/Dust.app"

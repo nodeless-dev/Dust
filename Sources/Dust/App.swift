@@ -1,10 +1,12 @@
 import SwiftUI
 import DustKit
+import Sparkle
 
 @main
 struct DustApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @State private var model = AppModel()
+    private let updaterController = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
 
     var body: some Scene {
         Window("Dust", id: "main") {
@@ -19,6 +21,10 @@ struct DustApp: App {
         .defaultSize(width: 940, height: 664)
         .windowToolbarStyle(.unified(showsTitle: false))
         .commands {
+            CommandGroup(after: .appInfo) {
+                CheckForUpdatesButton(updater: updaterController.updater)
+                    .disabled(model.deleting || model.job != nil || model.review != nil)
+            }
             CommandGroup(replacing: .newItem) {
                 Button("Actualiser") { model.refresh() }.keyboardShortcut("r")
             }
@@ -29,7 +35,7 @@ struct DustApp: App {
                 }
             }
         }
-        Settings { Preferences().tint(.jade) }
+        Settings { Preferences(updater: updaterController.updater, model: model).tint(.jade) }
             .windowResizability(.contentSize)
     }
 }
@@ -53,7 +59,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 struct ContentView: View {
     @Bindable var model: AppModel
     @Environment(\.openSettings) private var openSettings
-    @AppStorage("interval") private var interval = 3
 
     private var monitoring: Bool {
         model.visible && model.review == nil && (model.page == .analysis || model.page == .performance)
@@ -88,8 +93,6 @@ struct ContentView: View {
                 }.pickerStyle(.segmented).labelsHidden().fixedSize()
             }
             ToolbarItemGroup(placement: .primaryAction) {
-                Button { model.refresh() } label: { Label("Actualiser", systemImage: "arrow.clockwise") }
-                    .help("Actualiser (⌘R)").disabled(model.job != nil)
                 SettingsLink { Label("Réglages", systemImage: "gearshape") }.help("Réglages (⌘,)")
             }
         }
@@ -97,8 +100,8 @@ struct ContentView: View {
         .alert("Dust", isPresented: Binding(get: { model.notice != nil }, set: { if !$0 { model.notice = nil } })) {
             Button("OK") { model.notice = nil }
         } message: { Text(model.notice ?? "") }
-        .task(id: "\(monitoring)-\(model.page)-\(interval)-\(model.monitor.revision)") {
-            if monitoring { await model.monitor.run(detail: model.page == .performance, seconds: interval) }
+        .task(id: "\(monitoring)-\(model.page)-\(model.monitor.revision)") {
+            if monitoring { await model.monitor.run(detail: model.page == .performance, seconds: 3) }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didChangeOcclusionStateNotification)) { event in
             if let window = event.object as? NSWindow, window.identifier?.rawValue == "main" {
@@ -124,25 +127,42 @@ struct ContentView: View {
 }
 
 struct Preferences: View {
-    @AppStorage("interval") private var interval = 3
-    @AppStorage("downloads") private var downloads = false
-    @AppStorage("trash") private var trash = false
-
+    let updater: SPUUpdater
+    let model: AppModel
     var body: some View {
         Form {
-            Section("Analyse") {
-                Toggle("Inclure les téléchargements", isOn: $downloads)
-                Toggle("Inclure la Corbeille", isOn: $trash)
-                Text("Ces choix s’appliquent à la prochaine analyse. macOS peut demander une autorisation d’accès.")
-                    .font(.callout).foregroundStyle(.secondary)
-            }
-            Section("Suivi du Mac") {
-                Picker("Actualiser les mesures", selection: $interval) {
-                    ForEach([2, 3, 5, 10], id: \.self) { Text("Toutes les \($0) secondes").tag($0) }
-                }
-                Text("Les relevés s’arrêtent quand la fenêtre est masquée. En mode économie d’énergie, Dust espace les mesures.")
-                    .font(.callout).foregroundStyle(.secondary)
+            Section("Mises à jour") {
+                LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—")
+                Toggle("Rechercher automatiquement", isOn: Binding(
+                    get: { updater.automaticallyChecksForUpdates },
+                    set: { updater.automaticallyChecksForUpdates = $0 }
+                ))
+                CheckForUpdatesButton(updater: updater)
+                    .disabled(model.deleting || model.job != nil || model.review != nil)
             }
         }.formStyle(.grouped).frame(width: 448).fitsContent().noInitialFocus()
+    }
+}
+
+private final class UpdateAvailability: ObservableObject {
+    @Published var canCheck = false
+
+    init(updater: SPUUpdater) {
+        updater.publisher(for: \.canCheckForUpdates).assign(to: &$canCheck)
+    }
+}
+
+private struct CheckForUpdatesButton: View {
+    let updater: SPUUpdater
+    @StateObject private var availability: UpdateAvailability
+
+    init(updater: SPUUpdater) {
+        self.updater = updater
+        _availability = StateObject(wrappedValue: UpdateAvailability(updater: updater))
+    }
+
+    var body: some View {
+        Button("Rechercher les mises à jour…", action: updater.checkForUpdates)
+            .disabled(!availability.canCheck)
     }
 }

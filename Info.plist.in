@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>dev.nodeless.Dust</string>
+<key>CFBundleName</key><string>Dust</string>
+<key>CFBundleDisplayName</key><string>Dust</string>
+<key>CFBundleExecutable</key><string>Dust</string>
+<key>CFBundleIconFile</key><string>AppIcon</string>
+<key>CFBundleIconName</key><string>AppIcon</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>1.0</string>
+<key>CFBundleVersion</key><string>__BUILD__</string>
+<key>LSMinimumSystemVersion</key><string>26.0</string>
+<key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
+<key>NSHighResolutionCapable</key><true/>
+<key>CFBundleDevelopmentRegion</key><string>fr</string>
+<key>NSDownloadsFolderUsageDescription</key><string>Repérer les anciens installateurs et les gros fichiers uniquement à votre demande.</string>
+<key>NSPrincipalClass</key><string>NSApplication</string>
+</dict></plist>

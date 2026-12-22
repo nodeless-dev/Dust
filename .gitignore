@@ -1,0 +1,13 @@
+.build/
+.swiftpm/
+DerivedData/
+*.xcodeproj/
+xcuserdata/
+.DS_Store
+.env*
+/shots/
+
+/Resources/Assets.car
+/Resources/AppIcon.icns
+*.trace
+/dist/

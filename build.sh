@@ -38,8 +38,10 @@ if [[ "$(otool -l "$app/Contents/MacOS/Dust")" == *"path ${bin:h}/PackageFramewo
   install_name_tool -delete_rpath "${bin:h}/PackageFrameworks" "$app/Contents/MacOS/Dust"
 fi
 cp -X "$car" Resources/AppIcon.icns "$app/Contents/Resources/"
+sparkle="$scratch/artifacts/sparkle/Sparkle"
 framework="$app/Contents/Frameworks/Sparkle.framework"
-ditto "$scratch/artifacts/sparkle/Sparkle/Sparkle.xcframework/macos-arm64_x86_64/Sparkle.framework" "$framework"
+ditto "$sparkle/Sparkle.xcframework/macos-arm64_x86_64/Sparkle.framework" "$framework"
+cp -X "$sparkle/LICENSE" "$app/Contents/Resources/Sparkle-LICENSE.txt"
 sed -e "s/__BUILD__/$(date +%Y%m%d%H%M)/" Info.plist.in > "$app/Contents/Info.plist"
 plutil -lint "$app/Contents/Info.plist"
 if [[ "${SIGN_IDENTITY:--}" == - ]]; then
